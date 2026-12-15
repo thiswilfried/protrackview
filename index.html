@@ -107,9 +107,10 @@
         <span>CSV</span>
       </button>
 
-      <button id="open-backup-btn" type="button" title="Backup / Restore JSON" class="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border border-slate-200 dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] hover:border-[#2563eb] transition-colors">
+      <button id="open-backup-btn" type="button" title="Backup, Restore & Cloud Sync" class="relative hidden sm:flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border border-slate-200 dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] hover:border-[#2563eb] transition-colors">
         <i data-lucide="database" class="w-3.5 h-3.5 text-[#3b82f6]"></i>
         <span class="hidden 2xl:inline">Backup</span>
+        <span id="cloud-sync-dot" class="hidden w-1.5 h-1.5 rounded-full bg-[#10b981]"></span>
       </button>
 
       <button id="open-new-trade-btn" class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold bg-[#2563eb] hover:bg-[#1d4ed8] text-white transition-colors">
@@ -910,6 +911,18 @@
           <input id="backup-import-input" type="file" accept=".json,application/json" class="w-full text-xs text-slate-600 dark:text-slate-400" />
         </div>
       </div>
+      <div class="p-3 rounded-md bg-slate-50 dark:bg-[#0b0e14] border border-slate-200 dark:border-[#2a2e39] space-y-2 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+            <i data-lucide="cloud" class="w-3.5 h-3.5 text-[#2563eb]"></i> Cloud Sync (PC ↔ Phone)
+          </span>
+          <span id="cloud-sync-status-text" class="text-[10px] font-semibold text-slate-500">Not configured</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="cloud-sync-now-btn" type="button" class="flex-1 py-1.5 px-2.5 rounded bg-[#10b981] hover:bg-[#059669] text-white font-semibold text-[11px] transition-colors">Sync Now</button>
+          <button id="cloud-open-settings-btn" type="button" class="py-1.5 px-2.5 rounded border border-slate-200 dark:border-[#2a2e39] hover:border-[#2563eb] text-slate-700 dark:text-slate-300 text-[11px]">Cloud Settings</button>
+        </div>
+      </div>
       <div class="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-[#1e222d]">
         <button id="backup-reset-btn" type="button" class="text-[11px] text-[#ef4444] hover:underline">Reset to Sample Data</button>
         <button id="cancel-backup-modal" type="button" class="px-3 py-1.5 rounded border border-slate-200 dark:border-[#2a2e39] text-xs">Close</button>
@@ -1143,9 +1156,16 @@
             <label class="block text-slate-600 dark:text-slate-400 mb-1">Supabase Anon Key (optional)</label>
             <input id="cfg-supabase-key" type="text" placeholder="eyJhbGci..." class="w-full px-3 py-1.5 bg-white dark:bg-[#131722] border border-slate-200 dark:border-[#2a2e39] rounded" />
           </div>
+          <div class="sm:col-span-2">
+            <label class="block text-slate-600 dark:text-slate-400 mb-1">Sync Workspace ID (shared between your PC &amp; Phone)</label>
+            <input id="cfg-sync-id" type="text" placeholder="protrackview_main" class="w-full px-3 py-1.5 bg-white dark:bg-[#131722] border border-slate-200 dark:border-[#2a2e39] rounded" />
+          </div>
         </div>
-        <div class="flex justify-end">
-          <button type="submit" class="px-4 py-1.5 rounded bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-semibold">Save SaaS Settings</button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <button id="copy-sync-link-btn" type="button" class="px-3 py-1.5 rounded border border-[#2563eb]/40 text-[#2563eb] hover:bg-[#2563eb]/10 font-semibold flex items-center gap-1.5">
+            <i data-lucide="smartphone" class="w-3.5 h-3.5"></i> Copy Phone Sync Link
+          </button>
+          <button type="submit" class="px-4 py-1.5 rounded bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-semibold">Save &amp; Sync Cloud</button>
         </div>
       </form>
     </div>
@@ -1167,7 +1187,7 @@
       { id: 'admin_1', name: 'Admin (Owner)', email: 'admin@protrackview.app', password: 'admin123', role: 'admin', plan: 'pro', createdAt: '2026-01-01' },
       { id: 'trader_demo', name: 'Demo Trader', email: 'trader@demo.app', password: 'demo123', role: 'trader', plan: 'free', createdAt: '2026-01-15' }
     ];
-    const DEFAULT_SAAS_CONFIG = { monthlyPrice: 19, stripeUrl: '', supabaseUrl: '', supabaseKey: '' };
+    const DEFAULT_SAAS_CONFIG = { monthlyPrice: 19, stripeUrl: '', supabaseUrl: '', supabaseKey: '', syncId: 'protrackview_main' };
 
     function loadSaasUsers() {
       try {
@@ -1195,6 +1215,23 @@
 
     let saasUsers = loadSaasUsers();
     let saasConfig = loadSaasConfig();
+    // Auto-import Cloud Sync config from #sync=... link (for easy PC -> Phone pairing)
+    try {
+      if (window.location.hash && window.location.hash.startsWith('#sync=')) {
+        const b64 = decodeURIComponent(window.location.hash.slice(6));
+        const parsed = JSON.parse(atob(b64));
+        if (parsed && parsed.supabaseUrl && parsed.supabaseKey) {
+          saasConfig = {
+            ...saasConfig,
+            supabaseUrl: String(parsed.supabaseUrl).trim(),
+            supabaseKey: String(parsed.supabaseKey).trim(),
+            syncId: String(parsed.syncId || 'protrackview_main').trim()
+          };
+          saveSaasConfig(saasConfig);
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+      }
+    } catch (e) {}
     let currentUser = null;
     {
       let sessId = null;
@@ -1497,6 +1534,126 @@
       });
     }
 
+    let cloudSyncTimer = null;
+    let cloudSyncBusy = false;
+
+    function isCloudConfigured() {
+      return Boolean(saasConfig.supabaseUrl && saasConfig.supabaseKey);
+    }
+
+    function getCloudWorkspaceKey() {
+      const base = (saasConfig.syncId || 'protrackview_main').trim();
+      if (!currentUser || currentUser.role === 'admin' || currentUser.id === 'admin_1') return base;
+      return `${base}__${currentUser.id}`;
+    }
+
+    function updateCloudSyncBadge(label, isOk = true) {
+      const dot = document.getElementById('cloud-sync-dot');
+      const txt = document.getElementById('cloud-sync-status-text');
+      if (dot) {
+        if (isCloudConfigured()) dot.classList.remove('hidden');
+        else dot.classList.add('hidden');
+      }
+      if (txt) {
+        if (!isCloudConfigured()) {
+          txt.textContent = 'Not configured';
+          txt.className = 'text-[10px] font-semibold text-slate-500';
+        } else {
+          txt.textContent = label || 'Connected';
+          txt.className = isOk ? 'text-[10px] font-semibold text-[#10b981]' : 'text-[10px] font-semibold text-[#ef4444]';
+        }
+      }
+    }
+
+    async function pushToCloud(silent = true) {
+      if (!isCloudConfigured()) return false;
+      const url = saasConfig.supabaseUrl.replace(/\/+$/, '');
+      const key = saasConfig.supabaseKey;
+      const wsKey = getCloudWorkspaceKey();
+      const payload = {
+        accounts: state.accounts,
+        playbooks: state.playbooks,
+        trades: state.trades,
+        hideCapital: state.hideCapital,
+        updatedAt: lastSavedAt || Date.now()
+      };
+      try {
+        updateCloudSyncBadge('Syncing...', true);
+        const res = await fetch(`${url}/rest/v1/ptv_workspaces?on_conflict=workspace_key`, {
+          method: 'POST',
+          headers: {
+            'apikey': key,
+            'Authorization': `Bearer ${key}`,
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates,return=minimal'
+          },
+          body: JSON.stringify({
+            workspace_key: wsKey,
+            payload,
+            updated_at: payload.updatedAt
+          })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        updateCloudSyncBadge('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), true);
+        if (!silent) showToast('Cloud synced!');
+        return true;
+      } catch (e) {
+        updateCloudSyncBadge('Sync error', false);
+        if (!silent) showToast('Cloud sync failed. Check Supabase URL/Key & table.');
+        return false;
+      }
+    }
+
+    async function pullFromCloud(silent = true) {
+      if (!isCloudConfigured() || cloudSyncBusy) return false;
+      cloudSyncBusy = true;
+      const url = saasConfig.supabaseUrl.replace(/\/+$/, '');
+      const key = saasConfig.supabaseKey;
+      const wsKey = getCloudWorkspaceKey();
+      try {
+        const res = await fetch(`${url}/rest/v1/ptv_workspaces?workspace_key=eq.${encodeURIComponent(wsKey)}&select=payload,updated_at`, {
+          headers: {
+            'apikey': key,
+            'Authorization': `Bearer ${key}`
+          }
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows.length > 0 && rows[0].payload) {
+          const remoteTs = Number(rows[0].updated_at || rows[0].payload.updatedAt || 0);
+          if (remoteTs > lastSavedAt) {
+            applyLoadedPayload(rows[0].payload);
+            try { localStorage.setItem(getUserStorageKey(), JSON.stringify(rows[0].payload)); } catch (e) {}
+            saveToIdb(rows[0].payload);
+            renderAll();
+            updateCloudSyncBadge('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), true);
+            if (!silent) showToast('Updated from Cloud!');
+          } else if (lastSavedAt > remoteTs) {
+            await pushToCloud(true);
+            if (!silent) showToast('Pushed local changes to Cloud!');
+          } else {
+            updateCloudSyncBadge('Up to date', true);
+            if (!silent) showToast('Already up to date.');
+          }
+        } else {
+          await pushToCloud(silent);
+        }
+        cloudSyncBusy = false;
+        return true;
+      } catch (e) {
+        cloudSyncBusy = false;
+        updateCloudSyncBadge('Sync error', false);
+        if (!silent) showToast('Cloud sync failed. Check Supabase URL/Key & table.');
+        return false;
+      }
+    }
+
+    function scheduleCloudPush() {
+      if (!isCloudConfigured()) return;
+      if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = setTimeout(() => { pushToCloud(true); }, 500);
+    }
+
     function saveState() {
       lastSavedAt = Date.now();
       const payload = {
@@ -1513,6 +1670,7 @@
         storageBlocked = true;
       }
       saveToIdb(payload);
+      scheduleCloudPush();
     }
 
     const fmtMoney = (v) => {
@@ -4562,6 +4720,7 @@
         document.getElementById('cfg-stripe-url').value = saasConfig.stripeUrl || '';
         document.getElementById('cfg-supabase-url').value = saasConfig.supabaseUrl || '';
         document.getElementById('cfg-supabase-key').value = saasConfig.supabaseKey || '';
+        document.getElementById('cfg-sync-id').value = saasConfig.syncId || 'protrackview_main';
       }
 
       userMenuBtn.addEventListener('click', (e) => {
@@ -4743,22 +4902,75 @@
         }
       });
 
-      document.getElementById('admin-config-form').addEventListener('submit', (e) => {
+      document.getElementById('copy-sync-link-btn').addEventListener('click', async () => {
+        const urlVal = document.getElementById('cfg-supabase-url').value.trim();
+        const keyVal = document.getElementById('cfg-supabase-key').value.trim();
+        const syncIdVal = document.getElementById('cfg-sync-id').value.trim() || 'protrackview_main';
+        if (!urlVal || !keyVal) {
+          showToast('Enter Supabase URL & Anon Key first.');
+          return;
+        }
+        const cfgPayload = btoa(JSON.stringify({ supabaseUrl: urlVal, supabaseKey: keyVal, syncId: syncIdVal }));
+        const baseUrl = window.location.href.split('#')[0];
+        const shareLink = `${baseUrl}#sync=${encodeURIComponent(cfgPayload)}`;
+        try {
+          await navigator.clipboard.writeText(shareLink);
+          showToast('Phone Sync Link copied! Open it on your phone.');
+        } catch (err) {
+          showToast('Copy failed; check browser clipboard permissions.');
+        }
+      });
+
+      document.getElementById('admin-config-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         saasConfig = {
           monthlyPrice: Math.max(1, parseInt(document.getElementById('cfg-price').value, 10) || 19),
           stripeUrl: document.getElementById('cfg-stripe-url').value.trim(),
           supabaseUrl: document.getElementById('cfg-supabase-url').value.trim(),
-          supabaseKey: document.getElementById('cfg-supabase-key').value.trim()
+          supabaseKey: document.getElementById('cfg-supabase-key').value.trim(),
+          syncId: document.getElementById('cfg-sync-id').value.trim() || 'protrackview_main'
         };
         saveSaasConfig(saasConfig);
         renderAdminPanel();
         renderUserMenu();
-        showToast('SaaS settings saved.');
+        updateCloudSyncBadge();
+        if (isCloudConfigured()) {
+          await pullFromCloud(false);
+        } else {
+          showToast('SaaS settings saved.');
+        }
+      });
+
+      document.getElementById('cloud-sync-now-btn').addEventListener('click', () => {
+        if (!isCloudConfigured()) {
+          showToast('Configure Supabase in Admin Control Panel first.');
+          return;
+        }
+        pullFromCloud(false);
+      });
+      document.getElementById('cloud-open-settings-btn').addEventListener('click', () => {
+        document.getElementById('backup-modal').classList.add('hidden');
+        document.getElementById('backup-modal').classList.remove('flex');
+        if (currentUser && currentUser.role === 'admin') {
+          renderAdminPanel();
+          adminModal.classList.remove('hidden');
+          adminModal.classList.add('flex');
+          if (window.lucide) lucide.createIcons();
+        } else {
+          showToast('Sign in as Admin to edit Cloud settings.');
+        }
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isCloudConfigured()) {
+          pullFromCloud(true);
+        }
       });
 
       renderUserMenu();
       syncAuthCloseBtn();
+      updateCloudSyncBadge();
+      if (isCloudConfigured()) pullFromCloud(true);
       if (!currentUser) {
         authOverlay.classList.remove('hidden');
         authOverlay.classList.add('flex');
